@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<base href="http://localhost:8420/">
+<title>Semoi - TikTok publishing console</title>
+<style>body{font-family:-apple-system,'Apple SD Gothic Neo','Noto Sans KR',sans-serif;max-width:760px;margin:32px auto;padding:0 18px;line-height:1.6;color:#1f2a44}
+nav a{margin-right:14px} h1{font-size:24px} .item{border:1px solid #d8dce6;border-radius:10px;padding:14px;margin:12px 0}
+.item b{display:block;margin-bottom:6px} button.go{padding:9px 14px;border-radius:6px;border:1px solid #111;background:#111;color:#fff;cursor:pointer;font-size:14px}
+.note{color:#667;font-size:13px} .err{color:#a61e1e}</style></head><body>
+<nav><a href="https://gunyeop2-1.github.io/semoi-pages/">Home</a><a href="https://gunyeop2-1.github.io/semoi-pages/terms.html">Terms of Service</a><a href="https://gunyeop2-1.github.io/semoi-pages/privacy.html">Privacy Policy</a></nav>
+<h1>TikTok publishing console (operator only)</h1>
+<p>Semoi's channel operator reviews each finished short video here and posts it to the operator's own TikTok account. Nothing is posted until the operator chooses the title, the privacy level and the comment / duet / stitch options and confirms.<br>
+채널 운영자가 완성된 쇼츠를 확인하고 본인 TikTok 계정에 올리는 화면입니다. 제목·공개 범위·댓글/듀엣/스티치를 정해 확정하기 전에는 아무것도 게시되지 않습니다.</p>
+<p class="note">This console talks to the operator's own computer. It does not work for other visitors, and it never collects other users' data. / 이 화면은 운영자 본인 컴퓨터와 통신하며 다른 방문자에게는 동작하지 않습니다.</p>
+<div id="list">Loading...</div>
+<script>
+const MODAL_META = { textContent: '' };
+function renderApprovedQueue() {}
+function fetchWithRetry(url, options) { return fetch(url, options); }
+const TIKTOK_PRIVACY_LABELS = {
+  SELF_ONLY: '나만 보기 (비공개)', MUTUAL_FOLLOW_FRIENDS: '맞팔로우 친구',
+  FOLLOWER_OF_CREATOR: '팔로워', PUBLIC_TO_EVERYONE: '전체 공개',
+};
+
+async function openTiktokDialog(item) {
+  const ov = document.createElement('div');
+  ov.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:99999; display:flex; align-items:center; justify-content:center; padding:12px;';
+  const box = document.createElement('div');
+  box.style.cssText = 'background:#fff; color:#222; border-radius:10px; padding:18px; width:min(480px,100%); max-height:92vh; overflow:auto; font:14px/1.5 -apple-system,"Apple SD Gothic Neo",sans-serif;';
+  ov.appendChild(box); document.body.appendChild(ov);
+  const close = () => ov.remove();
+  const mk = (tag, css, text) => { const e = document.createElement(tag); if (css) e.style.cssText = css; if (text) e.textContent = text; return e; };
+  const btnCss = 'padding:9px 14px; border-radius:6px; border:1px solid #bbb; background:#f5f5f5; cursor:pointer; font-size:14px;';
+  box.textContent = 'TikTok 연결 상태 확인 중...';
+  let st = { connected: false };
+  try { st = await (await fetchWithRetry('api/tiktok/status')).json(); } catch (e) { /* 연결 안 됨으로 처리 */ }
+
+  function renderConnect() {
+    box.textContent = '';
+    box.appendChild(mk('h3', 'margin:0 0 8px;', 'TikTok 계정 연결'));
+    box.appendChild(mk('p', 'margin:0 0 10px; color:#555;', '1) 아래 버튼으로 TikTok 로그인 창을 열어 허용하세요. 2) 돌아온 페이지에 뜬 코드를 복사해 아래에 붙여 넣으세요.'));
+    const open = mk('button', btnCss, 'TikTok 로그인 열기');
+    open.addEventListener('click', async () => {
+      const r = await (await fetchWithRetry('api/tiktok/auth-url')).json();
+      if (r.url) window.open(r.url, '_blank', 'noopener'); else alert(r.error || '로그인 주소를 만들지 못했습니다.');
+    });
+    box.appendChild(open);
+    const ta = mk('textarea', 'display:block; width:100%; height:70px; margin:10px 0; box-sizing:border-box;');
+    ta.placeholder = '여기에 코드 붙여 넣기';
+    box.appendChild(ta);
+    const row = mk('div', 'display:flex; gap:8px; justify-content:flex-end;');
+    const cancel = mk('button', btnCss, '닫기'); cancel.addEventListener('click', close);
+    const ok = mk('button', btnCss + 'background:#111; color:#fff; border-color:#111;', '연결');
+    ok.addEventListener('click', async () => {
+      ok.disabled = true; ok.textContent = '연결 중...';
+      const res = await fetchWithRetry('api/tiktok/exchange', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: ta.value.trim() }) });
+      const out = await res.json();
+      if (!res.ok || !out.ok) { alert(out.error || '연결에 실패했습니다.'); ok.disabled = false; ok.textContent = '연결'; return; }
+      try { st = await (await fetchWithRetry('api/tiktok/status')).json(); } catch (e) { st = { connected: false }; }
+      st.connected ? renderPost() : alert('토큰은 저장했지만 계정 조회에 실패했습니다.');
+    });
+    row.append(cancel, ok); box.appendChild(row);
+  }
+
+  function renderPost() {
+    box.textContent = '';
+    box.appendChild(mk('h3', 'margin:0 0 4px;', 'TikTok에 게시 / Post to TikTok'));
+    box.appendChild(mk('div', 'color:#555; margin-bottom:10px;', '연결된 계정 / Posting as: ' + (st.nickname || st.username || '(이름 없음)')));
+    const v = document.createElement('video');
+    v.src = `projects/${item.dept}/${item.topic_slug}/05_final/short.mp4`;
+    v.controls = true; v.preload = 'metadata'; v.playsInline = true;
+    v.style.cssText = 'width:100%; max-height:300px; background:#000; border-radius:6px;';
+    box.appendChild(v);
+    const durMsg = mk('div', 'color:#c00; font-size:13px; margin-top:6px; display:none;');
+    box.appendChild(durMsg);
+    let tooLong = false;
+    v.addEventListener('loadedmetadata', () => {
+      if (st.max_duration && v.duration > st.max_duration) {
+        tooLong = true;
+        durMsg.textContent = `이 계정은 최대 ${st.max_duration}초 영상만 올릴 수 있는데 이 영상은 ${Math.round(v.duration)}초입니다. / This video exceeds the maximum duration (${st.max_duration}s) allowed for this account.`;
+        durMsg.style.display = 'block';
+        refresh();
+      }
+    });
+    box.appendChild(mk('label', 'display:block; margin:10px 0 2px; font-weight:600;', '제목 / Title (직접 수정 가능)'));
+    const title = mk('textarea', 'width:100%; height:64px; box-sizing:border-box;');
+    title.value = (item.reel && item.reel.title) || '';
+    box.appendChild(title);
+    box.appendChild(mk('label', 'display:block; margin:10px 0 2px; font-weight:600;', '공개 범위 / Who can view this video (반드시 선택)'));
+    const sel = mk('select', 'width:100%; padding:7px;');
+    sel.appendChild(new Option('-- 선택하세요 / Select --', ''));
+    (st.privacy_options || []).forEach((o) => sel.appendChild(new Option(TIKTOK_PRIVACY_LABELS[o] || o, o)));
+    box.appendChild(sel);
+    box.appendChild(mk('div', 'margin:10px 0 2px; font-weight:600;', '허용할 기능 / Allow users to'));
+    const checks = {};
+    [['allow_comment', '댓글 / Comment', 'comment_disabled'], ['allow_duet', '듀엣 / Duet', 'duet_disabled'], ['allow_stitch', '스티치 / Stitch', 'stitch_disabled']].forEach(([k, label, flag]) => {
+      const l = mk('label', 'display:block; margin-top:6px;');
+      const c = document.createElement('input'); c.type = 'checkbox'; checks[k] = c;
+      if (st[flag]) { c.disabled = true; l.style.color = '#999'; }
+      l.append(c, ' ' + label + (st[flag] ? ' — TikTok 계정 설정에서 꺼져 있음 / turned off in your TikTok settings' : ''));
+      box.appendChild(l);
+    });
+    // 상업적 콘텐츠 공개 (기본 꺼짐)
+    const discLabel = mk('label', 'display:block; margin-top:14px; font-weight:600;');
+    const disc = document.createElement('input'); disc.type = 'checkbox';
+    discLabel.append(disc, ' 상업적 콘텐츠 공개 / Disclose video content');
+    box.appendChild(discLabel);
+    box.appendChild(mk('div', 'font-size:12px; color:#777; margin-left:22px;', '이 영상이 나 자신 또는 제3자의 상품·서비스를 홍보한다면 켜세요. / Turn on to disclose that this video promotes goods or services.'));
+    const discBox = mk('div', 'display:none; margin:6px 0 0 22px;');
+    const optLabel = (text) => { const l = mk('label', 'display:block; margin-top:4px;'); const c = document.createElement('input'); c.type = 'checkbox'; l.append(c, ' ' + text); discBox.appendChild(l); return c; };
+    const yb = optLabel('내 브랜드 / Your brand — 영상에 "Promotional content" 라벨이 붙습니다.');
+    const bc = optLabel('제3자 브랜드 / Branded content — 영상에 "Paid partnership" 라벨이 붙습니다.');
+    const discHint = mk('div', 'font-size:12px; color:#c00; margin-top:4px; display:none;', '내용이 나 자신, 제3자, 또는 둘 다를 홍보하는지 선택해야 게시할 수 있습니다. / You need to indicate if your content promotes yourself, a third party, or both.');
+    discBox.appendChild(discHint);
+    box.appendChild(discBox);
+    // 동의 문구 (링크 포함)
+    const MUSIC = 'https://www.tiktok.com/legal/page/global/music-usage-confirmation/en';
+    const BCP = 'https://www.tiktok.com/legal/page/global/bc-policy/en';
+    const link = (text, href) => { const a = document.createElement('a'); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = text; return a; };
+    const decl = mk('p', 'font-size:12px; color:#555; margin:12px 0 4px;');
+    box.appendChild(decl);
+    box.appendChild(mk('p', 'font-size:12px; color:#777; margin:4px 0 12px;', '심사 전 앱은 TikTok이 비공개(나만 보기)로만 게시하도록 제한합니다. / Content posted by unaudited apps is restricted to private viewing. 게시한 영상은 처리에 몇 분 걸릴 수 있습니다. / It may take a few minutes for the video to appear on your profile.'));
+    const row = mk('div', 'display:flex; gap:8px; justify-content:flex-end;');
+    const cancel = mk('button', btnCss, '취소 / Cancel'); cancel.addEventListener('click', close);
+    const go = mk('button', btnCss + 'background:#111; color:#fff; border-color:#111;', '게시 / Post');
+    function refresh() {
+      const on = disc.checked;
+      discBox.style.display = on ? 'block' : 'none';
+      const none = on && !yb.checked && !bc.checked;
+      discHint.style.display = none ? 'block' : 'none';
+      const branded = on && bc.checked;
+      [...sel.options].forEach((o) => { if (o.value === 'SELF_ONLY') { o.disabled = branded; o.title = branded ? 'Branded content visibility cannot be set to private.' : ''; } });
+      if (branded && sel.value === 'SELF_ONLY') sel.value = '';
+      decl.textContent = '';
+      decl.append("By posting, you agree to TikTok's ");
+      if (branded) decl.append(link('Branded Content Policy', BCP), ' and ');
+      decl.append(link('Music Usage Confirmation', MUSIC), '.');
+      go.disabled = tooLong || none;
+      go.title = none ? 'You need to indicate if your content promotes yourself, a third party, or both.' : '';
+    }
+    [disc, yb, bc].forEach((c) => c.addEventListener('change', refresh));
+    refresh();
+    go.addEventListener('click', async () => {
+      if (!title.value.trim()) { alert('제목을 입력해 주세요.'); return; }
+      if (!sel.value) { alert('공개 범위를 선택해 주세요.'); return; }
+      if (disc.checked && !yb.checked && !bc.checked) { alert('상업적 콘텐츠 공개를 켰다면 내 브랜드/제3자 브랜드 중 하나 이상을 선택해 주세요.'); return; }
+      if (!confirm(`"${title.value.trim()}"\n공개 범위: ${TIKTOK_PRIVACY_LABELS[sel.value] || sel.value}\n\n${disc.checked ? '\n상업적 콘텐츠: ' + [yb.checked ? 'Your brand' : '', bc.checked ? 'Branded content' : ''].filter(Boolean).join(' + ') : ''}\n\n이 설정으로 TikTok에 게시할까요?`)) return;
+      go.disabled = true; go.textContent = '요청 중...';
+      const res = await fetchWithRetry('api/tiktok/post', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        dept: item.dept, topic_dir: item.topic_slug, title: title.value.trim(), privacy: sel.value, confirmed: true,
+        disclose: disc.checked, brand_organic: disc.checked && yb.checked, brand_content: disc.checked && bc.checked,
+        allow_comment: checks.allow_comment.checked, allow_duet: checks.allow_duet.checked, allow_stitch: checks.allow_stitch.checked }) });
+      const out = await res.json();
+      if (!res.ok) { alert(out.error || 'TikTok 게시 요청에 실패했습니다.'); go.disabled = false; go.textContent = '게시'; return; }
+      close();
+      const timer = setInterval(async () => {
+        try {
+          const list = await (await fetchWithRetry('api/approved?_=' + Date.now())).json();
+          const me = list.find((x) => x.dept === item.dept && x.topic_slug === item.topic_slug);
+          if (me && me.tiktok_running) return;
+          clearInterval(timer);
+          if (String(MODAL_META.textContent).includes('배포부 대기열')) renderApprovedQueue(list);
+          alert(me && me.tiktok_error ? 'TikTok 게시 오류: ' + me.tiktok_error : 'TikTok 게시가 끝났습니다. 영상 처리에 몇 분 걸릴 수 있습니다. / Posted. It may take a few minutes for the video to appear on your profile.');
+        } catch (e) { /* 다음 주기에 다시 */ }
+      }, 5000);
+    });
+    row.append(cancel, go); box.appendChild(row);
+  }
+
+  st.connected ? renderPost() : renderConnect();
+}
+
+
+(async function () {
+  const el = document.getElementById('list');
+  try {
+    const items = (await (await fetch('api/approved')).json()).filter((x) => x.short && x.reel);
+    if (!items.length) { el.textContent = 'No finished video is waiting. / 올릴 영상이 없습니다.'; return; }
+    el.textContent = '';
+    items.forEach((it) => {
+      const d = document.createElement('div'); d.className = 'item';
+      const t = document.createElement('b'); t.textContent = it.reel.title || it.topic_slug; d.appendChild(t);
+      const st = document.createElement('div'); st.className = 'note';
+      st.textContent = (it.tiktok_status && it.tiktok_status.ok) ? 'Already posted to TikTok (' + (it.tiktok_status.privacy || '') + ')' : 'Ready to post';
+      d.appendChild(st);
+      const b = document.createElement('button'); b.className = 'go'; b.textContent = 'Post to TikTok / TikTok 게시';
+      b.addEventListener('click', () => openTiktokDialog(it)); d.appendChild(b);
+      el.appendChild(d);
+    });
+  } catch (e) {
+    el.innerHTML = '<span class="err">Cannot reach the operator\'s local publishing service. / 운영자 컴퓨터의 게시 서비스에 연결할 수 없습니다.</span>';
+  }
+})();
+</script>
+</body></html>
