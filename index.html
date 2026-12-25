@@ -11,4 +11,16 @@ Semoi is a channel that summarizes trending community stories as card news and s
 <p>This app is used only by the channel operator to publish the operator's own videos to the operator's own TikTok account.
 It does not offer sign-in to the public and does not collect data from other TikTok users.<br>
 이 앱은 채널 운영자가 직접 만든 영상을 운영자 본인의 TikTok 계정에 올리는 용도로만 쓰이며, 일반 이용자의 로그인이나 데이터 수집은 없습니다.</p>
+<h2>Connect TikTok (channel operator only) / TikTok 연결 (운영자 전용)</h2>
+<p>The channel operator authorizes this app once with the operator's own TikTok account (scopes: <code>user.info.basic</code>, <code>video.publish</code>). You will return to this site with a one-time code that the operator pastes into the private publishing dashboard.<br>
+채널 운영자가 본인 TikTok 계정으로 한 번 허용하는 버튼입니다. 허용 후 이 사이트로 돌아오며, 표시되는 일회용 코드를 비공개 게시 대시보드에 붙여 넣습니다.</p>
+<p><a id="connect-tiktok" href="#" style="display:inline-block;padding:10px 18px;border-radius:8px;background:#111;color:#fff;text-decoration:none">Connect TikTok / TikTok 연결</a></p>
+<script>
+(function(){
+  var s=Math.random().toString(36).slice(2,12);
+  var q=new URLSearchParams({client_key:"sbaw7vdpuzr9gn2wox",scope:"user.info.basic,video.publish",response_type:"code",
+    redirect_uri:"https://gunyeop2-1.github.io/semoi-pages/callback.html",state:s});
+  document.getElementById("connect-tiktok").href="https://www.tiktok.com/v2/auth/authorize/?"+q.toString();
+})();
+</script>
 <p><a href="terms.html">Terms of Service</a> · <a href="privacy.html">Privacy Policy</a></p><footer>세모이 (Semoi) · Contact: Instagram @se_moi__ · Last updated: 2026-12-25</footer></body></html>
